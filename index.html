@@ -1,0 +1,275 @@
+import { useState, useEffect, useRef } from 'react';
+import SplashScreen from '@/components/SplashScreen';
+import DefinitionCard from '@/components/DefinitionCard';
+import CharacterTarget from '@/components/CharacterTarget';
+import ProgressBar from '@/components/ProgressBar';
+import ResultsModal from '@/components/ResultsModal';
+
+interface DiabetesDefinition {
+  type: string;
+  label: string;
+  definition: string;
+  emoji: string;
+}
+
+const definitionsData: DiabetesDefinition[] = [
+  {
+    type: "סוכרת סוג 1",
+    label: "(Type 1)",
+    definition: "מחלה אוטואימונית המאופיינת בהרס תאי בטא בלבלב, הגורם לחוסר מוחלט או כמעט מוחלט באינסולין. לרוב מתפתחת בילדים ובצעירים, אך יכולה להופיע בכל גיל. נדרשת טיפול באינסולין לכל החיים. מאופיינת בנוכחות נוגדנים עצמיים (למשל GAD, IA-2, ZnT8) ובנטייה לקטואצידוזיס.",
+    emoji: "🏃‍♂️"
+  },
+  {
+    type: "סוכרת סוג 2",
+    label: "(Type 2)",
+    definition: "מחלה מטבולית המאופיינת בעמידות לאינסולין, לרוב אצל מבוגרים, אך שכיחותה עולה גם בגיל צעיר. קשורה להשמנה ולגורמים גנטיים, ומטופלת לרוב בשינוי אורח חיים ותרופות פומיות, ולעיתים באינסולין.",
+    emoji: "🏋️‍♂️"
+  },
+  {
+    type: "MODY",
+    label: "(MODY)",
+    definition: "סוכרת מונוגנית, לרוב עם הופעה בגיל צעיר (לפני גיל 25), הנגרמת ממוטציה גנטית בגן יחיד, ומאופיינת בהפרעה בהפרשת אינסולין ללא עמידות לאינסולין. מועברת בתורשה אוטוזומלית דומיננטית, ולרוב אינה דורשת טיפול באינסולין.",
+    emoji: "👩"
+  },
+  {
+    type: "LADA",
+    label: "(LADA)",
+    definition: "סוכרת אוטואימונית עם הופעה בגיל מבוגר (לרוב מעל גיל 30), בעלת מאפיינים קליניים של סוכרת סוג 2 אך עם נוכחות נוגדנים עצמיים. מתאפיינת בהתקדמות איטית יחסית לחוסר אינסולין, ולעיתים נדרשת טיפול באינסולין תוך מספר שנים.",
+    emoji: "🧘‍♀️"
+  },
+  {
+    type: "סוכרת הריון",
+    label: "(Gestational)",
+    definition: "מצב של היפרגליקמיה המאובחן לראשונה במהלך ההריון, שאינו עומד בקריטריונים של סוכרת טרום-הריון. לרוב מתפתח בשל עמידות לאינסולין פיזיולוגית בהריון, כאשר הלבלב אינו מצליח להפריש מספיק אינסולין. מאובחן באמצעות העמסת סוכר (OGTT) ומטופל בשינוי אורח חיים ולעיתים באינסולין",
+    emoji: "🤰"
+  }
+];
+
+const Index = () => {
+  const [gameStarted, setGameStarted] = useState(false);
+  const [gameData, setGameData] = useState<DiabetesDefinition[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [score, setScore] = useState(0);
+  const [showResults, setShowResults] = useState(false);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const [flashingTarget, setFlashingTarget] = useState<string | null>(null);
+  const [droppedDefinitions, setDroppedDefinitions] = useState<Record<string, string>>({});
+  
+  // Touch state
+  const [isDraggingTouch, setIsDraggingTouch] = useState(false);
+  const [draggedType, setDraggedType] = useState<string | null>(null);
+  const touchStartPos = useRef({ x: 0, y: 0 });
+  const cardRef = useRef<HTMLDivElement>(null);
+  const autoScrollInterval = useRef<NodeJS.Timeout | null>(null);
+
+  const SCROLL_THRESHOLD = 50;
+  const SCROLL_SPEED = 15;
+
+  const shuffleArray = <T,>(array: T[]): T[] => {
+    const newArray = [...array];
+    for (let i = newArray.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
+    }
+    return newArray;
+  };
+
+  const startGame = () => {
+    setGameStarted(true);
+    setGameData(shuffleArray([...definitionsData]));
+    setCurrentIndex(0);
+    setScore(0);
+    setShowResults(false);
+    setDroppedDefinitions({});
+    window.scrollTo(0, 0);
+  };
+
+  const processDrop = (targetType: string, droppedType: string) => {
+    const isCorrect = targetType === droppedType;
+    if (isCorrect) {
+      setScore(prev => prev + 1);
+    }
+
+    // Store the definition text for this target
+    const currentDef = gameData[currentIndex];
+    setDroppedDefinitions(prev => ({
+      ...prev,
+      [targetType]: currentDef.definition
+    }));
+
+    // Flash effect
+    setFlashingTarget(targetType);
+    
+    setTimeout(() => {
+      setFlashingTarget(null);
+      setDragOverTarget(null);
+      
+      if (currentIndex + 1 >= definitionsData.length) {
+        setShowResults(true);
+      } else {
+        setCurrentIndex(prev => prev + 1);
+      }
+    }, 500);
+  };
+
+  // Desktop drag handlers
+  const handleDragStart = (type: string) => {
+    setDraggedType(type);
+  };
+
+  const handleDragOver = (e: React.DragEvent, targetType: string) => {
+    setDragOverTarget(targetType);
+  };
+
+  const handleDrop = (e: React.DragEvent, targetType: string) => {
+    e.preventDefault();
+    if (draggedType) {
+      processDrop(targetType, draggedType);
+    }
+  };
+
+  // Touch handlers for mobile
+  const handleTouchStart = (e: React.TouchEvent, type: string) => {
+    e.preventDefault();
+    setIsDraggingTouch(true);
+    setDraggedType(type);
+    
+    const touch = e.touches[0];
+    touchStartPos.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const stopAutoScroll = () => {
+    if (autoScrollInterval.current) {
+      clearInterval(autoScrollInterval.current);
+      autoScrollInterval.current = null;
+    }
+  };
+
+  const startAutoScroll = (direction: number) => {
+    if (autoScrollInterval.current) return;
+    
+    autoScrollInterval.current = setInterval(() => {
+      window.scrollBy(0, direction * SCROLL_SPEED);
+    }, 50);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!isDraggingTouch) return;
+    
+    const touch = e.touches[0];
+    
+    // Find element under touch
+    const elementUnderTouch = document.elementFromPoint(touch.clientX, touch.clientY);
+    const targetEl = elementUnderTouch?.closest('[data-target-type]');
+    
+    if (targetEl) {
+      const targetType = targetEl.getAttribute('data-target-type');
+      if (targetType) {
+        setDragOverTarget(targetType);
+      }
+    } else {
+      setDragOverTarget(null);
+    }
+
+    // Auto-scroll logic
+    const viewportHeight = window.innerHeight;
+    if (touch.clientY < SCROLL_THRESHOLD && window.scrollY > 0) {
+      startAutoScroll(-1);
+    } else if (touch.clientY > viewportHeight - SCROLL_THRESHOLD) {
+      startAutoScroll(1);
+    } else {
+      stopAutoScroll();
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!isDraggingTouch) return;
+    
+    stopAutoScroll();
+    
+    const touch = e.changedTouches[0];
+    const elementUnderTouch = document.elementFromPoint(touch.clientX, touch.clientY);
+    const targetEl = elementUnderTouch?.closest('[data-target-type]');
+    
+    setIsDraggingTouch(false);
+    
+    if (targetEl && draggedType) {
+      const targetType = targetEl.getAttribute('data-target-type');
+      if (targetType) {
+        processDrop(targetType, draggedType);
+      }
+    } else {
+      // Missed target - advance without scoring
+      setDragOverTarget(null);
+      if (currentIndex + 1 >= definitionsData.length) {
+        setShowResults(true);
+      } else {
+        setCurrentIndex(prev => prev + 1);
+      }
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAutoScroll();
+    };
+  }, []);
+
+  if (showResults) {
+    return <ResultsModal score={score} onRestart={startGame} />;
+  }
+
+  return (
+    <div className="min-h-screen game-gradient p-4 sm:p-8" dir="rtl">
+      <div className="max-w-6xl mx-auto bg-card/95 rounded-3xl shadow-2xl p-6 sm:p-10 flex flex-col items-center gap-8">
+        {!gameStarted ? (
+          <SplashScreen onStart={startGame} />
+        ) : (
+          <>
+            {currentIndex < definitionsData.length ? (
+              <>
+                <div className="w-full max-w-3xl">
+                  <DefinitionCard
+                    definition={gameData[currentIndex].definition}
+                    index={currentIndex}
+                    type={gameData[currentIndex].type}
+                    onDragStart={handleDragStart}
+                    onTouchStart={handleTouchStart}
+                    onTouchMove={handleTouchMove}
+                    onTouchEnd={handleTouchEnd}
+                    isDragging={isDraggingTouch}
+                  />
+                </div>
+
+                <ProgressBar current={currentIndex} total={definitionsData.length} />
+
+                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-6 mt-6">
+                  {definitionsData.map((item) => (
+                    <div key={item.type} data-target-type={item.type}>
+                      <CharacterTarget
+                        type={item.type}
+                        label={item.label}
+                        emoji={item.emoji}
+                        onDragOver={handleDragOver}
+                        onDrop={handleDrop}
+                        isDragOver={dragOverTarget === item.type}
+                        isFlashing={flashingTarget === item.type}
+                        droppedDefinition={droppedDefinitions[item.type]}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="text-2xl font-semibold text-muted-foreground">
+                כל הכבוד! סיימת את כל ההגדרות.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default Index;
